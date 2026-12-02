@@ -45,6 +45,17 @@ jobs:
         # gnatprove needs zlib's config/zlib_config.gpr.
         working-directory: sitefetch
         run: alr --non-interactive build
+      - name: Cache GNATprove proof results
+        # check_sitefetch runs gnatprove with --memcached-server=file:obj/gnatprove-cache,
+        # which keeps every proved result there. The key changes per commit so each
+        # run saves its fresh results; restore-keys brings back the latest earlier
+        # entry, so only the checks a commit touched are proved again.
+        uses: actions/cache@v6
+        with:
+          path: sitefetch/obj/gnatprove-cache
+          key: ${{ runner.os }}-gnatprove-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-gnatprove-
       - name: Run sitefetch release checker
         working-directory: sitefetch
         # gnatprove resolves httpclient.gpr's bare "with zlib" (and its cryptolib) through

@@ -50,14 +50,29 @@ procedure Check_Sitefetch is
    end Alr_Path;
 
    Build_Args : constant Argument_List := [1 => new String'("build")];
-   Gnatprove_Check_Args : constant Argument_List :=
+   --  GNATprove speed. -j0 uses every core (gnatprove defaults to one).
+   --  Z3 goes first: it settles the nonlinear-arithmetic checks CVC5 can
+   --  spend thousands of steps on, and CVC5 still follows for the rest;
+   --  Alt-Ergo stays last, where its fast failures cost nothing.
+   --  --memcached-server=file:<dir> (no server involved) keeps every proved
+   --  result in obj/gnatprove-cache and reuses it on later runs, so after an
+   --  edit only the touched checks are proved again; CI saves and restores
+   --  that folder between runs. The path must be absolute and the folder
+   --  must exist, so callers create it first (see Gnatprove_Cache).
+   function Gnatprove_Cache (Crate_Dir : String) return String is
+     (Ada.Directories.Full_Name (Crate_Dir) & "/obj/gnatprove-cache");
+
+   function Gnatprove_Check_Args (Crate_Dir : String) return Argument_List is
      [1 => new String'("exec"),
       2 => new String'("--"),
       3 => new String'("gnatprove"),
       4 => new String'("-P"),
       5 => new String'("sitefetch.gpr"),
       6 => new String'("--level=0"),
-      7 => new String'("--mode=check")];
+      7 => new String'("--mode=check"),
+      8 => new String'("-j0"),
+      9 => new String'("--prover=z3,cvc5,altergo"),
+      10 => new String'("--memcached-server=file:" & Gnatprove_Cache (Crate_Dir))];
    Exec_CLI_Tests_Args : constant Argument_List :=
      [1 => new String'("exec"), 2 => new String'("--"), 3 => new String'("./bin/tests")];
    GNAT_Version_Args : constant Argument_List :=
@@ -528,11 +543,12 @@ procedure Check_Sitefetch is
       Dir   : String)
    is
    begin
+      Ada.Directories.Create_Path (Gnatprove_Cache (Dir));
       Project_Tools.Release_Checks.Run
         (Label   => Label,
          Dir     => Dir,
          Program => Alr_Path,
-         Args    => Gnatprove_Check_Args,
+         Args    => Gnatprove_Check_Args (Dir),
          Quiet   => Quiet_Mode);
    end Run_Staged_Gnatprove;
 
@@ -649,7 +665,8 @@ begin
      (Root_Dir & "/share/i18n/formats.i18ndata",
       "release must bundle the load-only i18n data (tools/i18n_bundle)",
       Quiet_Mode);
-   Run ("prove sitefetch release surface", Root_Dir, Alr_Path, Gnatprove_Check_Args);
+   Ada.Directories.Create_Path (Gnatprove_Cache (Root_Dir));
+   Run ("prove sitefetch release surface", Root_Dir, Alr_Path, Gnatprove_Check_Args (Root_Dir));
    Run ("build sitefetch CLI tests", Root_Dir & "/tests", Alr_Path, Build_Args);
    Run ("run sitefetch CLI tests", Root_Dir & "/tests", Alr_Path, Exec_CLI_Tests_Args);
 
